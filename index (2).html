@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Term Deposit Calculator – Automation Practice App</title>
+<style>
+:root{--bg:#eef3f6;--card:#fff;--ink:#12212b;--mute:#5a6b76;--line:#d3dde3;--acc:#0b6e73;--accfg:#fff;--bad:#b3261e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a20;--card:#17262e;--ink:#e6eef2;--mute:#93a6b1;--line:#2b3d47;--acc:#4cc2c7;--accfg:#06262a;--bad:#ff8a80}}
+:root[data-theme="dark"]{--bg:#0f1a20;--card:#17262e;--ink:#e6eef2;--mute:#93a6b1;--line:#2b3d47;--acc:#4cc2c7;--accfg:#06262a;--bad:#ff8a80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:1.6rem;margin:0 0 4px}
+p.sub{margin:0 0 20px;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+label{display:block;font-size:.9rem;color:var(--mute);margin-bottom:4px}
+input[type=number],select{width:100%;padding:10px;font-size:1rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+button{margin-top:14px;padding:10px 20px;font-size:1rem;border:0;border-radius:6px;background:var(--acc);color:var(--accfg);cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.defect{margin-top:12px;font-size:.9rem;color:var(--mute)}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.res div span{display:block;color:var(--mute);font-size:.85rem}
+.res div strong{font-size:1.35rem}
+.err{color:var(--bad);margin-top:10px;min-height:1.2em}
+.note{font-size:.85rem;color:var(--mute);margin:10px 0 0}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mute);font-weight:600;font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Term Deposit Calculator</h1>
+<p class="sub">Practice app for validating compound interest with periodic rest. Every field has a stable id and data-testid for locators.</p>
+
+<section class="card" aria-label="Deposit details">
+<div class="grid">
+<div><label for="deposit-amount">Deposit amount (₹)</label><input id="deposit-amount" data-testid="deposit-amount" type="number" value="100000" min="1000"></div>
+<div><label for="interest-rate">Annual interest rate (%)</label><input id="interest-rate" data-testid="interest-rate" type="number" value="8" step="0.01" min="0.1"></div>
+<div><label for="tenure-months">Tenure (months)</label><input id="tenure-months" data-testid="tenure-months" type="number" value="60" min="1" max="120"></div>
+<div><label for="rest-frequency">Interest rest (compounding)</label>
+<select id="rest-frequency" data-testid="rest-frequency">
+<option value="12" selected>Monthly</option><option value="4">Quarterly</option><option value="2">Half-yearly</option><option value="1">Yearly</option>
+</select></div>
+</div>
+<label class="defect"><input type="checkbox" id="defect-mode" data-testid="defect-mode"> Simulate a defect (interest compounds yearly whatever rest is chosen). Use this to prove your test can fail.</label>
+<button id="btn-calculate" data-testid="btn-calculate" type="button">Calculate maturity</button>
+<div class="err" id="error-msg" data-testid="error-msg" role="alert"></div>
+<p class="note">Rounding rule: interest for each rest period = opening balance × rate ÷ periods per year, rounded to 2 decimals (half up), then added to the balance. Tenure must be a whole number of rest periods.</p>
+</section>
+
+<section class="card" aria-label="Results">
+<div class="res">
+<div><span>Maturity amount</span><strong id="out-maturity" data-testid="out-maturity">–</strong></div>
+<div><span>Total interest earned</span><strong id="out-interest" data-testid="out-interest">–</strong></div>
+<div><span>Number of rest periods</span><strong id="out-periods" data-testid="out-periods">–</strong></div>
+</div>
+</section>
+
+<section class="card" aria-label="Interest schedule">
+<div class="wrap">
+<table id="schedule" data-testid="schedule">
+<thead><tr><th>Period</th><th>Opening balance</th><th>Interest</th><th>Closing balance</th></tr></thead>
+<tbody id="schedule-body"></tbody>
+</table>
+</div>
+</section>
+</main>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var r2=function(x){return Math.round((x+Number.EPSILON)*100)/100};
+var fmt=function(x){return x.toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})};
+function calc(){
+  var P=parseFloat($("deposit-amount").value),R=parseFloat($("interest-rate").value),M=parseInt($("tenure-months").value,10);
+  var n=parseInt($("rest-frequency").value,10),err=$("error-msg");err.textContent="";
+  if(!(P>=1000)||!(R>0)||!(M>=1)||M>120){err.textContent="Enter an amount of at least 1,000, a rate above 0, and a tenure of 1 to 120 months.";return;}
+  var step=12/n;
+  if(M%step!==0){err.textContent="Tenure must be a multiple of "+step+" months for this rest frequency.";return;}
+  var eff=$("defect-mode").checked?1:n,perMonths=12/eff;
+  var periods=M/perMonths,bal=P,ti=0,rows="";
+  for(var i=1;i<=periods;i++){
+    var open=bal,int=r2(open*R/100/eff);
+    bal=r2(open+int);ti+=int;
+    rows+="<tr data-period=\""+i+"\"><td>"+i+"</td><td>"+fmt(open)+"</td><td>"+fmt(int)+"</td><td>"+fmt(bal)+"</td></tr>";
+  }
+  $("out-maturity").textContent="₹"+fmt(bal);
+  $("out-maturity").setAttribute("data-raw",bal.toFixed(2));
+  $("out-interest").textContent="₹"+fmt(r2(ti));
+  $("out-interest").setAttribute("data-raw",r2(ti).toFixed(2));
+  $("out-periods").textContent=periods;
+  $("schedule-body").innerHTML=rows;
+}
+$("btn-calculate").addEventListener("click",calc);
+calc();
+})();
+</script>
+</body>
+</html>
